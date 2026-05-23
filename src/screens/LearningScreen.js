@@ -89,7 +89,7 @@ function createTasksForWord(word, poolWords) {
 
 export default function LearningScreen({ navigation, route }) {
   const { setId, setIds, wordIds } = route.params || {};
-  const { getSetById, getLearningSession, markLearned } = useVocabulary();
+  const { getSetById, recordQuizAttempt, recordReview } = useVocabulary();
   const [sessionWords, setSessionWords] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [queue, setQueue] = useState([]);
@@ -174,8 +174,9 @@ export default function LearningScreen({ navigation, route }) {
     setSelectedAnswer('');
   }
 
-  function proceed(correct) {
+  function proceed(correct, providedAnswer) {
     if (!currentTask) return;
+    const submittedAnswer = providedAnswer ?? answer ?? selectedAnswer;
     const updatedTask = {
       ...currentTask,
       status: correct ? 'correct' : 'wrong',
@@ -191,17 +192,23 @@ export default function LearningScreen({ navigation, route }) {
     setModalCorrect(correct);
     setModalTask(updatedTask);
     setModalVisible(true);
-    setSelectedAnswer(answer || selectedAnswer);
+    setSelectedAnswer(submittedAnswer);
     setAnswer('');
+    recordReview({
+      wordId: updatedTask.wordId,
+      setId: updatedTask.setId,
+      taskType: updatedTask.type,
+      isCorrect: correct,
+      answer: submittedAnswer,
+      correctAnswer: updatedTask.correctAnswer
+    });
+    const updatedWordTasks = tasks
+      .filter((task) => task.wordId === updatedTask.wordId)
+      .map((task) => (task.id === updatedTask.id ? updatedTask : task));
+    const wordCompleted = correct && updatedWordTasks.every((task) => task.status === 'correct');
+    recordQuizAttempt(updatedTask.setId, updatedTask.wordId, correct, wordCompleted);
     if (correct) {
       speakWord(currentWord.word);
-      const updatedWordTasks = tasks
-        .filter((task) => task.wordId === updatedTask.wordId)
-        .map((task) => (task.id === updatedTask.id ? updatedTask : task));
-      const wordCompleted = updatedWordTasks.every((task) => task.status === 'correct');
-      if (wordCompleted) {
-        markLearned(updatedTask.setId, updatedTask.wordId, true);
-      }
     } else {
       playWrongSound();
     }
@@ -248,7 +255,7 @@ export default function LearningScreen({ navigation, route }) {
                 style={styles.optionButton}
                 onPress={() => {
                   setSelectedAnswer(option);
-                  proceed(option === currentTask.correctAnswer);
+                  proceed(option === currentTask.correctAnswer, option);
                 }}
               >
                 <Text style={styles.optionText}>{option}</Text>

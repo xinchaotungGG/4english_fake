@@ -1,15 +1,16 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, ScrollView, StyleSheet, TextInput, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TextInput, TouchableOpacity, Alert } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import PrimaryButton from '../components/PrimaryButton';
 import { useVocabulary } from '../context/VocabularyContext';
 
 export default function CreateSetScreen({ navigation }) {
-  const { createSet } = useVocabulary();
+  const { createSet, currentUser } = useVocabulary();
   const [title, setTitle] = useState('');
   const [dataInput, setDataInput] = useState('');
   const [termSeparator, setTermSeparator] = useState('tab'); // 'tab', 'comma', 'colon'
   const [itemSeparator, setItemSeparator] = useState('newline'); // 'newline', 'semicolon'
+  const [saving, setSaving] = useState(false);
 
   const parsedWords = useMemo(() => {
     if (!dataInput.trim()) return [];
@@ -32,15 +33,20 @@ export default function CreateSetScreen({ navigation }) {
       .filter(Boolean);
   }, [dataInput, termSeparator, itemSeparator]);
 
-  function handleCreate() {
+  async function handleCreate() {
+    if (saving) return;
     if (!title.trim() || parsedWords.length === 0) {
-      alert('Vui lòng nhập tên bộ từ và dữ liệu từ vựng');
+      Alert.alert('Thiếu dữ liệu', 'Vui lòng nhập tên bộ từ và dữ liệu từ vựng');
       return;
     }
 
+    const createdAt = Date.now();
+    const setId = `custom-${createdAt}`;
     const words = parsedWords.map((item, idx) => ({
-      id: `custom-word-${Date.now()}-${idx}`,
+      id: `custom-word-${setId}-${idx}`,
       word: item.word,
+      english: item.word,
+      vietnamese: item.meaning,
       cefr: 'B1',
       type: 'noun',
       ukPhonetic: '/word/',
@@ -49,26 +55,51 @@ export default function CreateSetScreen({ navigation }) {
       vietnameseMeaning: item.meaning,
       example: '',
       exampleVi: '',
+      isLearned: false,
       memoryLevel: 0,
+      totalAttempts: 0,
+      correctAttempts: 0,
+      wrongAttempts: 0,
       isSaved: false,
       isSkipped: false,
       nextReviewAt: null,
-      lastLearnedAt: null
+      lastLearnedAt: null,
+      lastReviewedAt: null,
+      createdAt,
+      updatedAt: createdAt
     }));
 
     const newSet = {
-      id: `custom-${Date.now()}`,
+      id: setId,
+      name: title.trim(),
       title: title.trim(),
+      source: 'Tự tạo',
       category: 'Tự tạo',
+      createdAt,
+      updatedAt: createdAt,
       totalWords: words.length,
       downloads: 0,
       image: 'https://images.unsplash.com/photo-1515378791036-0648a3ef77b2',
       isDownloaded: true,
       words
     };
-    
-    createSet(newSet);
-    navigation.goBack();
+
+    console.log('Creating set:', newSet);
+    console.log('Current user:', currentUser?.uid);
+    setSaving(true);
+    try {
+      await createSet(newSet);
+      navigation.goBack();
+    } catch (error) {
+      console.error('Failed to save vocabulary set to Firestore:', error);
+      Alert.alert(
+        'Không thể lưu bộ từ lên cloud',
+        'Bộ từ đã được lưu trên thiết bị này. Kiểm tra console để xem lỗi đồng bộ.'
+      );
+      navigation.goBack();
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -143,7 +174,7 @@ export default function CreateSetScreen({ navigation }) {
           )}
         </View>
 
-        <PrimaryButton title="Tạo bộ từ" onPress={handleCreate} style={styles.saveButton} />
+        <PrimaryButton title={saving ? 'Đang lưu...' : 'Tạo bộ từ'} onPress={handleCreate} style={styles.saveButton} />
       </View>
     </ScrollView>
   );

@@ -9,13 +9,14 @@ import MemoryChart from '../components/MemoryChart';
 import { speakText } from '../utils/speech';
 
 export default function HomeScreen({ navigation }) {
-  const { vocabularySets, getRecentWords, updateWord } = useVocabulary();
+  const { vocabularySets, settings, updateSettings, getRecentWords, updateWord } = useVocabulary();
   const [selectedSetIds, setSelectedSetIds] = useState([]);
   const [skippedModalSetId, setSkippedModalSetId] = useState(null);
 
   useEffect(() => {
-    setSelectedSetIds((prevSelected) => prevSelected.filter((id) => vocabularySets.some((set) => set.id === id)));
-  }, [vocabularySets]);
+    const savedIds = settings.selectedSets || [];
+    setSelectedSetIds(savedIds.filter((id) => vocabularySets.some((set) => set.id === id)));
+  }, [vocabularySets, settings.selectedSets]);
 
   // Combined stats for selected sets (used in summary card)
   const selectedSets = useMemo(
@@ -32,9 +33,17 @@ export default function HomeScreen({ navigation }) {
   const recentWords = getRecentWords();
 
   const toggleSetSelection = (setId) => {
-    setSelectedSetIds((prev) =>
-      prev.includes(setId) ? prev.filter((id) => id !== setId) : [...prev, setId]
-    );
+    const nextSelection = selectedSetIds.includes(setId)
+      ? selectedSetIds.filter((id) => id !== setId)
+      : [...selectedSetIds, setId];
+    setSelectedSetIds(nextSelection);
+    updateSettings({ selectedSets: nextSelection });
+  };
+
+  const selectAllSets = () => {
+    const allSetIds = vocabularySets.map((set) => set.id);
+    setSelectedSetIds(allSetIds);
+    updateSettings({ selectedSets: allSetIds });
   };
 
   const handleStartLearning = () => {
@@ -119,7 +128,7 @@ export default function HomeScreen({ navigation }) {
 
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>Chọn bộ từ để học</Text>
-        <TouchableOpacity onPress={() => setSelectedSetIds(vocabularySets.map((set) => set.id))}>
+        <TouchableOpacity onPress={selectAllSets}>
           <Text style={styles.link}>Chọn tất cả</Text>
         </TouchableOpacity>
       </View>

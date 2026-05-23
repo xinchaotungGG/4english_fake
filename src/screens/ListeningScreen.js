@@ -7,7 +7,7 @@ import { speakText } from '../utils/speech';
 import { isAnswerCorrect } from '../utils/answerChecker';
 
 export default function ListeningScreen() {
-  const { vocabularySets, markLearned } = useVocabulary();
+  const { vocabularySets, recordQuizAttempt, recordReview } = useVocabulary();
   const [currentWord, setCurrentWord] = useState(null);
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState(null);
@@ -26,7 +26,15 @@ export default function ListeningScreen() {
     if (!currentWord) return;
     const correct = isAnswerCorrect(answer, currentWord.word);
     setFeedback(correct ? 'Chính xác! Bạn đã nghe và viết đúng.' : `Sai rồi. Đáp án đúng: ${currentWord.word}`);
-    markLearned(currentWord.setId || 'toeic-300', currentWord.id, correct);
+    recordReview({
+      wordId: currentWord.id,
+      setId: currentWord.setId,
+      taskType: 'listening_input',
+      isCorrect: correct,
+      answer,
+      correctAnswer: currentWord.word
+    });
+    recordQuizAttempt(currentWord.setId, currentWord.id, correct, true);
   }
 
   return (
