@@ -12,6 +12,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { normalizeVocabularyWord, splitVietnameseMeanings } from '../utils/vocabularyUtils';
 
 const LOCAL_SETS_KEY = '@4english:vocabularySets';
 const LOCAL_SETTINGS_KEY = '@4english:settings';
@@ -62,26 +63,32 @@ function toCloudSet(set) {
 }
 
 function toCloudWord(word) {
-  const english = word.english || word.word || '';
-  const vietnamese = word.vietnamese || word.vietnameseMeaning || '';
-  const memoryLevel = word.memoryLevel ?? 0;
+  const normalized = normalizeVocabularyWord(word);
+  const english = normalized.english || '';
+  const vietnamese = normalized.vietnamese || '';
+  const memoryLevel = normalized.memoryLevel ?? 0;
   const now = Date.now();
   return {
-    id: word.id,
+    id: normalized.id,
     english,
+    englishRaw: normalized.englishRaw || english,
     vietnamese,
-    phonetic: word.phonetic || word.ukPhonetic || word.usPhonetic || '',
-    partOfSpeech: word.partOfSpeech || word.type || '',
-    level: word.level || word.cefr || '',
-    isLearned: word.isLearned === true,
-    isSkipped: word.isSkipped === true,
+    meanings: normalized.meanings || splitVietnameseMeanings(vietnamese),
+    phonetic: normalized.phonetic || normalized.ukPhonetic || normalized.usPhonetic || '',
+    phoneticUK: normalized.phoneticUK || normalized.ukPhonetic || '',
+    phoneticUS: normalized.phoneticUS || normalized.usPhonetic || '',
+    partOfSpeech: normalized.partOfSpeech || normalized.type || '',
+    level: normalized.level || normalized.cefr || '',
+    isLearned: normalized.isLearned === true,
+    isSkipped: normalized.isSkipped === true,
+    isStarred: normalized.isStarred === true,
     memoryLevel,
-    totalAttempts: word.totalAttempts || 0,
-    correctAttempts: word.correctAttempts || 0,
-    wrongAttempts: word.wrongAttempts || 0,
-    lastReviewedAt: word.lastReviewedAt || word.lastLearnedAt || null,
-    nextReviewAt: word.nextReviewAt || null,
-    createdAt: word.createdAt || now,
+    totalAttempts: normalized.totalAttempts || 0,
+    correctAttempts: normalized.correctAttempts || 0,
+    wrongAttempts: normalized.wrongAttempts || 0,
+    lastReviewedAt: normalized.lastReviewedAt || normalized.lastLearnedAt || null,
+    nextReviewAt: normalized.nextReviewAt || null,
+    createdAt: normalized.createdAt || now,
     updatedAt: now
   };
 }
@@ -91,6 +98,7 @@ function toCloudWordUpdates(updates) {
   [
     'isLearned',
     'isSkipped',
+    'isStarred',
     'memoryLevel',
     'totalAttempts',
     'correctAttempts',
@@ -101,10 +109,14 @@ function toCloudWordUpdates(updates) {
     if (key in updates) fields[key] = updates[key];
   });
   if ('word' in updates || 'english' in updates) {
-    fields.english = updates.english || updates.word || '';
+    const normalized = normalizeVocabularyWord(updates);
+    fields.english = normalized.english;
+    fields.englishRaw = normalized.englishRaw;
+    fields.partOfSpeech = normalized.partOfSpeech;
   }
   if ('vietnameseMeaning' in updates || 'vietnamese' in updates) {
     fields.vietnamese = updates.vietnamese || updates.vietnameseMeaning || '';
+    fields.meanings = splitVietnameseMeanings(fields.vietnamese);
   }
   if ('ukPhonetic' in updates || 'usPhonetic' in updates || 'phonetic' in updates) {
     fields.phonetic = updates.phonetic || updates.ukPhonetic || updates.usPhonetic || '';
@@ -126,7 +138,7 @@ function toCloudWordUpdates(updates) {
 
 function fromCloudWord(snapshot) {
   const data = snapshot.data();
-  return {
+  const sourceWord = {
     ...data,
     id: data.id || snapshot.id,
     word: data.word || data.english || '',
@@ -138,8 +150,18 @@ function fromCloudWord(snapshot) {
     cefr: data.cefr || data.level || '',
     memoryLevel: data.memoryLevel || 0,
     isSkipped: data.isSkipped === true,
+    isStarred: data.isStarred === true,
     nextReviewAt: data.nextReviewAt || null,
     lastLearnedAt: data.lastLearnedAt || data.lastReviewedAt || null
+  };
+  const normalized = normalizeVocabularyWord(sourceWord);
+  return {
+    ...normalized,
+    _requiresCloudNormalization:
+      normalized.english !== (data.english || data.word || '') ||
+      normalized.englishRaw !== data.englishRaw ||
+      normalized.partOfSpeech !== (data.partOfSpeech || data.type || '') ||
+      !Array.isArray(data.meanings)
   };
 }
 
@@ -238,6 +260,7 @@ export async function deleteVocabularySetFromCloud(userId, setId) {
 }
 
 export async function saveWordToCloud(userId, setId, word) {
+  if (!word?.id) throw new Error('Missing word.id');
   const batch = writeBatch(db);
   batch.set(wordDocument(userId, setId, word.id), toCloudWord(word), { merge: true });
   batch.set(setDocument(userId, setId), { updatedAt: serverTimestamp() }, { merge: true });
@@ -256,6 +279,15 @@ export async function updateVocabularySetStatsInCloud(userId, set) {
     { ...getSetCounts(set), updatedAt: serverTimestamp() },
     { merge: true }
   );
+}
+
+export async function updateVocabularySetInCloud(userId, setId, updates) {
+  const fields = { updatedAt: serverTimestamp() };
+  if ('name' in updates) fields.name = updates.name;
+  if ('title' in updates) fields.name = updates.title;
+  if ('source' in updates) fields.source = updates.source;
+  if ('category' in updates) fields.category = updates.category;
+  await updateDoc(setDocument(userId, setId), fields);
 }
 
 export async function deleteWordFromCloud(userId, setId, wordId) {

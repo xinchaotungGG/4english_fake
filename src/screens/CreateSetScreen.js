@@ -3,6 +3,7 @@ import { View, Text, ScrollView, StyleSheet, TextInput, TouchableOpacity, Alert 
 import { MaterialIcons } from '@expo/vector-icons';
 import PrimaryButton from '../components/PrimaryButton';
 import { useVocabulary } from '../context/VocabularyContext';
+import { parseVocabularyEntries } from '../utils/vocabularyUtils';
 
 export default function CreateSetScreen({ navigation }) {
   const { createSet, currentUser } = useVocabulary();
@@ -15,22 +16,7 @@ export default function CreateSetScreen({ navigation }) {
   const parsedWords = useMemo(() => {
     if (!dataInput.trim()) return [];
     
-    const itemDelimiter = itemSeparator === 'newline' ? '\n' : ';';
-    const termDelimiter = termSeparator === 'tab' ? '\t' : termSeparator === 'comma' ? ',' : ':';
-    
-    const items = dataInput.split(itemDelimiter);
-    return items
-      .map(line => {
-        const parts = line.split(termDelimiter);
-        if (parts.length >= 2) {
-          return {
-            word: parts[0].trim(),
-            meaning: parts[1].trim()
-          };
-        }
-        return null;
-      })
-      .filter(Boolean);
+    return parseVocabularyEntries(dataInput, termSeparator, itemSeparator);
   }, [dataInput, termSeparator, itemSeparator]);
 
   async function handleCreate() {
@@ -44,15 +30,18 @@ export default function CreateSetScreen({ navigation }) {
     const setId = `custom-${createdAt}`;
     const words = parsedWords.map((item, idx) => ({
       id: `custom-word-${setId}-${idx}`,
-      word: item.word,
-      english: item.word,
-      vietnamese: item.meaning,
-      cefr: 'B1',
-      type: 'noun',
-      ukPhonetic: '/word/',
-      usPhonetic: '/word/',
-      englishMeaning: item.meaning,
-      vietnameseMeaning: item.meaning,
+      word: item.english,
+      english: item.english,
+      englishRaw: item.englishRaw,
+      vietnamese: item.vietnamese,
+      meanings: item.meanings,
+      cefr: '',
+      type: item.partOfSpeech || '',
+      partOfSpeech: item.partOfSpeech || '',
+      ukPhonetic: '',
+      usPhonetic: '',
+      englishMeaning: item.vietnamese,
+      vietnameseMeaning: item.vietnamese,
       example: '',
       exampleVi: '',
       isLearned: false,
@@ -62,6 +51,7 @@ export default function CreateSetScreen({ navigation }) {
       wrongAttempts: 0,
       isSaved: false,
       isSkipped: false,
+      isStarred: false,
       nextReviewAt: null,
       lastLearnedAt: null,
       lastReviewedAt: null,
@@ -162,8 +152,10 @@ export default function CreateSetScreen({ navigation }) {
           {parsedWords.length > 0 ? (
             parsedWords.slice(0, 5).map((item, idx) => (
               <View key={idx} style={styles.previewItem}>
-                <Text style={styles.previewWord}>{item.word}</Text>
-                <Text style={styles.previewMeaning}>{item.meaning}</Text>
+                <Text style={styles.previewWord}>
+                  {item.englishRaw}
+                </Text>
+                <Text style={styles.previewMeaning}>{item.vietnamese}</Text>
               </View>
             ))
           ) : (

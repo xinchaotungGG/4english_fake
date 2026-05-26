@@ -13,6 +13,7 @@ export function getSetStats(vocabularySet) {
   const learnedCount = learnedWords.length;
   const skippedCount = skippedWords.length;
   const unlearnedCount = unlearnedWords.length;
+  const starredCount = words.filter((w) => w.isStarred === true).length;
 
   const progressPercent =
     totalWords > 0 ? Math.round((learnedCount / totalWords) * 100) : 0;
@@ -30,6 +31,7 @@ export function getSetStats(vocabularySet) {
     totalWords,
     learnedCount,
     skippedCount,
+    starredCount,
     unlearnedCount,
     progressPercent,
     memoryStats,
@@ -47,6 +49,7 @@ export function getCombinedStats(sets) {
   const learnedCount = allWords.filter((w) => w.memoryLevel > 0 && !w.isSkipped).length;
   const skippedCount = allWords.filter((w) => w.isSkipped === true).length;
   const unlearnedCount = allWords.filter((w) => (w.memoryLevel || 0) === 0 && !w.isSkipped).length;
+  const starredCount = allWords.filter((w) => w.isStarred === true).length;
 
   const progressPercent =
     totalWords > 0 ? Math.round((learnedCount / totalWords) * 100) : 0;
@@ -64,6 +67,7 @@ export function getCombinedStats(sets) {
     totalWords,
     learnedCount,
     skippedCount,
+    starredCount,
     unlearnedCount,
     progressPercent,
     memoryStats,

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Alert, TextInput } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useVocabulary } from '../context/VocabularyContext';
-import { loginWithEmail, logout, signUpWithEmail } from '../services/authService';
+import { loginWithEmail, logout, resetPassword, signUpWithEmail } from '../services/authService';
 
 function confirmDialog(message) {
   if (typeof window !== 'undefined' && typeof window.confirm === 'function') {
@@ -62,6 +62,28 @@ export default function SettingsScreen() {
       await logout();
     } catch (error) {
       setAuthError(error.message || 'Không thể đăng xuất.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setAuthError('Vui lòng nhập email để đặt lại mật khẩu.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      await resetPassword(email);
+      Alert.alert('Thành công', 'Đã gửi email đặt lại mật khẩu. Vui lòng kiểm tra hộp thư.');
+    } catch (error) {
+      const msg = error.code === 'auth/user-not-found'
+        ? 'Không tìm thấy tài khoản với email này.'
+        : error.code === 'auth/invalid-email'
+          ? 'Email không hợp lệ.'
+          : error.message || 'Không thể gửi email đặt lại mật khẩu.';
+      setAuthError(msg);
     } finally {
       setAuthBusy(false);
     }
@@ -154,6 +176,13 @@ export default function SettingsScreen() {
                   <Text style={styles.secondaryButtonText}>Đăng ký</Text>
                 </TouchableOpacity>
               </View>
+              <TouchableOpacity
+                style={styles.forgotButton}
+                onPress={handleForgotPassword}
+                disabled={authBusy}
+              >
+                <Text style={styles.forgotText}>Quên mật khẩu?</Text>
+              </TouchableOpacity>
             </>
           )}
 
@@ -279,6 +308,8 @@ const styles = StyleSheet.create({
   },
   logoutText: { color: '#E74C3C', fontWeight: '700' },
   disabledButton: { opacity: 0.55 },
+  forgotButton: { marginTop: 12, alignItems: 'center' },
+  forgotText: { color: '#3478F6', fontSize: 14, fontWeight: '600' },
   errorText: { marginTop: 12, color: '#A22025', fontSize: 13 },
   card: {
     backgroundColor: '#ffffff',

@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut
 } from 'firebase/auth';
@@ -20,4 +21,8 @@ export function logout() {
 
 export function listenAuthState(callback) {
   return onAuthStateChanged(auth, callback);
+}
+
+export function resetPassword(email) {
+  return sendPasswordResetEmail(auth, email.trim());
 }

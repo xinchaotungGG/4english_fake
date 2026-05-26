@@ -1,12 +1,15 @@
+import {
+  isEnglishAnswerCorrect,
+  isVietnameseAnswerCorrect,
+  normalizeEnglishAnswer
+} from './vocabularyUtils';
+
 export function normalizeAnswer(value) {
-  return String(value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/[.,\/#!$%\^&\*;:{}=\-_`~()"'“”‘’…–—]/g, '')
-    .replace(/\u00A0/g, '');
+  return normalizeEnglishAnswer(value);
 }
 
 export function isAnswerCorrect(input, target) {
-  return normalizeAnswer(input) === normalizeAnswer(target);
+  return isEnglishAnswerCorrect(input, target);
 }
+
+export { isEnglishAnswerCorrect, isVietnameseAnswerCorrect };

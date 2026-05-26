@@ -55,6 +55,12 @@ export default function BottomTabs() {
       <BottomTab.Screen
         name="Vocabulary"
         component={VocabularyStack}
+        listeners={({ navigation }) => ({
+          tabPress: (event) => {
+            event.preventDefault();
+            navigation.navigate('Vocabulary', { screen: 'VocabularyMain' });
+          }
+        })}
         options={{
           title: 'Từ Vựng',
           tabBarIcon: ({ color }) => <FontAwesome5 name="book-reader" size={20} color={color} />

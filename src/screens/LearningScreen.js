@@ -4,8 +4,9 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useVocabulary } from '../context/VocabularyContext';
 import AnswerModal from '../components/AnswerModal';
 import PrimaryButton from '../components/PrimaryButton';
-import { isAnswerCorrect } from '../utils/answerChecker';
-import { speakText, speakWord, playWrongSound } from '../utils/speech';
+import { isEnglishAnswerCorrect, isVietnameseAnswerCorrect } from '../utils/answerChecker';
+import { speakWord, playWrongSound } from '../utils/speech';
+import { getCleanEnglish } from '../utils/vocabularyUtils';
 
 const questionTypeLabels = {
   en_to_vi_mcq: 'Chọn nghĩa tiếng Việt đúng',
@@ -25,13 +26,15 @@ function makeOptions(correct, pool, key) {
 }
 
 function createTasksForWord(word, poolWords) {
+  const cleanEn = getCleanEnglish(word);
+  const cleanPool = poolWords.map(w => ({ ...w, _cleanWord: getCleanEnglish(w) }));
   return [
     {
       id: `${word.id}-en_to_vi_mcq`,
       wordId: word.id,
       setId: word.setId,
       type: 'en_to_vi_mcq',
-      question: word.word,
+      question: cleanEn,
       correctAnswer: word.vietnameseMeaning,
       options: makeOptions(word.vietnameseMeaning, poolWords, 'vietnameseMeaning'),
       status: 'pending',
@@ -44,8 +47,8 @@ function createTasksForWord(word, poolWords) {
       setId: word.setId,
       type: 'vi_to_en_mcq',
       question: word.vietnameseMeaning,
-      correctAnswer: word.word,
-      options: makeOptions(word.word, poolWords, 'word'),
+      correctAnswer: cleanEn,
+      options: makeOptions(cleanEn, cleanPool, '_cleanWord'),
       status: 'pending',
       attempts: 0,
       word
@@ -55,7 +58,7 @@ function createTasksForWord(word, poolWords) {
       wordId: word.id,
       setId: word.setId,
       type: 'en_to_vi_input',
-      question: word.word,
+      question: cleanEn,
       correctAnswer: word.vietnameseMeaning,
       status: 'pending',
       attempts: 0,
@@ -67,19 +70,18 @@ function createTasksForWord(word, poolWords) {
       setId: word.setId,
       type: 'vi_to_en_input',
       question: word.vietnameseMeaning,
-      correctAnswer: word.word,
+      correctAnswer: cleanEn,
       status: 'pending',
       attempts: 0,
       word
     },
-
     {
       id: `${word.id}-listening_input`,
       wordId: word.id,
       setId: word.setId,
       type: 'listening_input',
       question: 'Nghe và nhập lại từ tiếng Anh',
-      correctAnswer: word.word,
+      correctAnswer: cleanEn,
       status: 'pending',
       attempts: 0,
       word
@@ -89,7 +91,7 @@ function createTasksForWord(word, poolWords) {
 
 export default function LearningScreen({ navigation, route }) {
   const { setId, setIds, wordIds } = route.params || {};
-  const { getSetById, recordQuizAttempt, recordReview } = useVocabulary();
+  const { getSetById, recordQuizAttempt, recordReview, skipWord } = useVocabulary();
   const [sessionWords, setSessionWords] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [queue, setQueue] = useState([]);
@@ -97,6 +99,7 @@ export default function LearningScreen({ navigation, route }) {
   const [selectedAnswer, setSelectedAnswer] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
   const [modalCorrect, setModalCorrect] = useState(false);
+  const [modalSkipped, setModalSkipped] = useState(false);
   const [modalTask, setModalTask] = useState(null);
   const [textSize, setTextSize] = useState(18);
 
@@ -128,6 +131,7 @@ export default function LearningScreen({ navigation, route }) {
     setSelectedAnswer('');
     setModalVisible(false);
     setModalCorrect(false);
+    setModalSkipped(false);
     setModalTask(null);
     // Only initialize session when params change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,6 +150,19 @@ export default function LearningScreen({ navigation, route }) {
         .every((task) => task.status === 'correct')
     ).length;
   }, [tasks]);
+
+  if (!currentTask && modalVisible) {
+    return (
+      <AnswerModal
+        visible={modalVisible}
+        correct={modalCorrect}
+        skipped={modalSkipped}
+        word={modalTask?.word}
+        selectedAnswer={selectedAnswer}
+        onClose={handleNext}
+      />
+    );
+  }
 
   if (!currentTask) {
     return (
@@ -166,12 +183,37 @@ export default function LearningScreen({ navigation, route }) {
 
   function handleSkip() {
     if (!currentTask) return;
-    setQueue((prevQueue) => {
-      if (prevQueue.length <= 1) return prevQueue;
-      return [...prevQueue.slice(1), currentTask];
-    });
-    setAnswer('');
+    const skippedTask = { ...currentTask, status: 'skipped', attempts: currentTask.attempts + 1 };
+    setTasks((prevTasks) => prevTasks.map((task) => (
+      task.wordId === skippedTask.wordId && task.status === 'pending'
+        ? { ...task, status: 'skipped' }
+        : task
+    )));
+    setQueue(queue.slice(1).filter((task) => task.wordId !== skippedTask.wordId));
+    setModalCorrect(false);
+    setModalSkipped(true);
+    setModalTask(skippedTask);
+    setModalVisible(true);
     setSelectedAnswer('');
+    setAnswer('');
+    skipWord(skippedTask.setId, skippedTask.wordId);
+    recordReview({
+      wordId: skippedTask.wordId,
+      setId: skippedTask.setId,
+      taskType: skippedTask.type,
+      isCorrect: false,
+      isSkipped: true,
+      answer: '',
+      correctAnswer: skippedTask.correctAnswer
+    });
+    speakWord(currentWord);
+  }
+
+  function checkTypedAnswer(value) {
+    if (currentTask.type === 'en_to_vi_input') {
+      return isVietnameseAnswerCorrect(value, currentTask.correctAnswer);
+    }
+    return isEnglishAnswerCorrect(value, currentTask.correctAnswer);
   }
 
   function proceed(correct, providedAnswer) {
@@ -190,6 +232,7 @@ export default function LearningScreen({ navigation, route }) {
     setTasks((prevTasks) => prevTasks.map((task) => (task.id === updatedTask.id ? updatedTask : task)));
     setQueue(nextQueue);
     setModalCorrect(correct);
+    setModalSkipped(false);
     setModalTask(updatedTask);
     setModalVisible(true);
     setSelectedAnswer(submittedAnswer);
@@ -207,11 +250,10 @@ export default function LearningScreen({ navigation, route }) {
       .map((task) => (task.id === updatedTask.id ? updatedTask : task));
     const wordCompleted = correct && updatedWordTasks.every((task) => task.status === 'correct');
     recordQuizAttempt(updatedTask.setId, updatedTask.wordId, correct, wordCompleted);
-    if (correct) {
-      speakWord(currentWord.word);
-    } else {
+    if (!correct) {
       playWrongSound();
     }
+    speakWord(currentWord);
   }
 
   function handleNext() {
@@ -261,6 +303,9 @@ export default function LearningScreen({ navigation, route }) {
                 <Text style={styles.optionText}>{option}</Text>
               </TouchableOpacity>
             ))}
+            <TouchableOpacity style={styles.skipAction} onPress={handleSkip}>
+              <Text style={styles.skipText}>Bỏ qua</Text>
+            </TouchableOpacity>
           </>
         )}
 
@@ -275,7 +320,7 @@ export default function LearningScreen({ navigation, route }) {
             <TouchableOpacity style={styles.hintButton} onPress={() => setAnswer(currentTask.correctAnswer)}>
               <Text style={styles.hintText}>Gợi ý</Text>
             </TouchableOpacity>
-            <PrimaryButton title="Nộp đáp án" onPress={() => proceed(isAnswerCorrect(answer, currentTask.correctAnswer))} />
+            <PrimaryButton title="Nộp đáp án" onPress={() => proceed(checkTypedAnswer(answer))} />
             <TouchableOpacity style={styles.skipAction} onPress={handleSkip}>
               <Text style={styles.skipText}>Bỏ qua</Text>
             </TouchableOpacity>
@@ -286,7 +331,7 @@ export default function LearningScreen({ navigation, route }) {
           <>
             <Text style={styles.wordPrompt}>Nhấn nút loa để nghe từ tiếng Anh.</Text>
             <View style={styles.actionRow}>
-              <TouchableOpacity style={styles.iconButton} onPress={() => speakText(currentWord.word)}>
+              <TouchableOpacity style={styles.iconButton} onPress={() => speakWord(currentWord, 'US')}>
                 <MaterialIcons name="volume-up" size={22} color="#3478F6" />
               </TouchableOpacity>
               <TouchableOpacity style={[styles.hintButton, styles.listeningHint]} onPress={() => setAnswer(currentTask.correctAnswer)}>
@@ -299,7 +344,7 @@ export default function LearningScreen({ navigation, route }) {
               value={answer}
               onChangeText={setAnswer}
             />
-            <PrimaryButton title="Nộp đáp án" onPress={() => proceed(isAnswerCorrect(answer, currentTask.correctAnswer))} />
+            <PrimaryButton title="Nộp đáp án" onPress={() => proceed(checkTypedAnswer(answer))} />
             <TouchableOpacity style={styles.skipAction} onPress={handleSkip}>
               <Text style={styles.skipText}>Bỏ qua</Text>
             </TouchableOpacity>
@@ -309,6 +354,7 @@ export default function LearningScreen({ navigation, route }) {
       <AnswerModal
         visible={modalVisible}
         correct={modalCorrect}
+        skipped={modalSkipped}
         word={modalTask?.word || currentWord}
         selectedAnswer={selectedAnswer}
         correctAnswer={modalTask?.correctAnswer}

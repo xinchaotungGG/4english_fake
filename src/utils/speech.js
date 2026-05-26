@@ -1,4 +1,5 @@
 import * as Speech from 'expo-speech';
+import { getCleanEnglish, stripPartOfSpeech } from './vocabularyUtils';
 
 export function speakText(text, lang = 'en-US') {
   if (!text) return;
@@ -6,10 +7,30 @@ export function speakText(text, lang = 'en-US') {
   Speech.speak(text, { language: lang, pitch: 1, rate: 0.9 });
 }
 
-export function speakWord(word) {
-  if (!word) return;
+/**
+ * Speak only the clean English word, stripping any part-of-speech annotation.
+ * Accepts either a string or a word object.
+ */
+export function getSpeakTextFromWord(word, mode = 'word') {
+  if (!word) return '';
+  if (mode === 'sentence') {
+    return stripPartOfSpeech(word.example || word.sentence || word.english || word.word || '');
+  }
+  return getCleanEnglish(word);
+}
+
+export function speakEnglish(text, accent = 'US') {
+  const cleanText = stripPartOfSpeech(text);
+  if (!cleanText) return;
   Speech.stop();
-  Speech.speak(word, { language: 'en-US', pitch: 1, rate: 0.9 });
+  Speech.speak(cleanText, { language: accent === 'UK' ? 'en-GB' : 'en-US', pitch: 1, rate: 0.9 });
+}
+
+export function speakWord(wordOrString, accent = 'US') {
+  const text = typeof wordOrString === 'string'
+    ? stripPartOfSpeech(wordOrString)
+    : getSpeakTextFromWord(wordOrString);
+  speakEnglish(text, accent);
 }
 
 export function playWrongSound() {

@@ -8,6 +8,7 @@ const MODES = [
   { key: 'all', label: 'Học toàn bộ bộ từ', icon: 'library-books' },
   { key: 'unlearned', label: 'Học từ chưa học', icon: 'fiber-new' },
   { key: 'skipped', label: 'Học từ đã bỏ qua', icon: 'undo' },
+  { key: 'starred', label: 'Học từ đánh dấu sao', icon: 'star' },
   { key: 'due', label: 'Học từ đến hạn ôn', icon: 'schedule' },
   { key: 'custom_count', label: 'Học số lượng tùy chọn', icon: 'tune' },
   { key: 'manual', label: 'Chọn từ thủ công', icon: 'checklist' },
@@ -67,6 +68,7 @@ export default function LearningModeScreen({ navigation, route }) {
     learned: allWords.filter((w) => (w.memoryLevel || 0) > 0 && !w.isSkipped).length,
     unlearned: allWords.filter((w) => (w.memoryLevel || 0) === 0 && !w.isSkipped).length,
     skipped: allWords.filter((w) => w.isSkipped).length,
+    starred: allWords.filter((w) => w.isStarred).length,
     due: allWords.filter((w) => w.nextReviewAt && w.nextReviewAt <= now && !w.isSkipped).length,
   }), [allWords]);
 
@@ -91,6 +93,8 @@ export default function LearningModeScreen({ navigation, route }) {
         return allWords.filter((w) => w.isSkipped);
       case 'due':
         return allWords.filter((w) => w.nextReviewAt && w.nextReviewAt <= now && !w.isSkipped);
+      case 'starred':
+        return allWords.filter((w) => w.isStarred);
       case 'custom_count': {
         const count = parseInt(customCount) || 0;
         const source = getSourceWords(customSource);
@@ -120,12 +124,15 @@ export default function LearningModeScreen({ navigation, route }) {
     setManualSelectedIds(allWords.filter((w) => w.isSkipped).map((w) => w.id));
   const selectDueManual = () =>
     setManualSelectedIds(allWords.filter((w) => w.nextReviewAt && w.nextReviewAt <= now && !w.isSkipped).map((w) => w.id));
+  const selectStarredManual = () =>
+    setManualSelectedIds(allWords.filter((w) => w.isStarred).map((w) => w.id));
 
   function getModeCount(key) {
     switch (key) {
       case 'all': return stats.total;
       case 'unlearned': return stats.unlearned;
       case 'skipped': return stats.skipped;
+      case 'starred': return stats.starred;
       case 'due': return stats.due;
       default: return null;
     }
@@ -266,6 +273,9 @@ export default function LearningModeScreen({ navigation, route }) {
             </TouchableOpacity>
             <TouchableOpacity style={styles.chipSmall} onPress={selectDueManual}>
               <Text style={styles.chipSmallText}>Đến hạn</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.chipSmall} onPress={selectStarredManual}>
+              <Text style={styles.chipSmallText}>Đánh sao</Text>
             </TouchableOpacity>
           </View>
           <Text style={styles.manualCount}>Đã chọn: {manualSelectedIds.length}/{allWords.length}</Text>

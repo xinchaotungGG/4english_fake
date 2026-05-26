@@ -4,6 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { useVocabulary } from '../context/VocabularyContext';
 import WordCard from '../components/WordCard';
 import { speakText } from '../utils/speech';
+import { getSpeakableEnglish } from '../utils/wordParser';
 
 export default function SkippedWordsScreen({ navigation }) {
   const { getSkippedWords, saveWord } = useVocabulary();
@@ -22,7 +23,7 @@ export default function SkippedWordsScreen({ navigation }) {
           <WordCard
             key={`${word.setId}-${word.id}`}
             word={word}
-            onPlay={() => speakText(word.word)}
+            onPlay={() => speakText(getSpeakableEnglish(word))}
             onToggleSave={() => saveWord(word.setId, word.id)}
             onPressMore={() => null}
           />

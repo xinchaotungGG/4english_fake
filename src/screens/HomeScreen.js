@@ -7,6 +7,7 @@ import { buildMemoryChart } from '../utils/spacedRepetition';
 import PrimaryButton from '../components/PrimaryButton';
 import MemoryChart from '../components/MemoryChart';
 import { speakText } from '../utils/speech';
+import { getSpeakableEnglish } from '../utils/wordParser';
 
 export default function HomeScreen({ navigation }) {
   const { vocabularySets, settings, updateSettings, getRecentWords, updateWord } = useVocabulary();
@@ -273,7 +274,7 @@ export default function HomeScreen({ navigation }) {
                       <Text style={styles.skippedMeaning}>{word.vietnameseMeaning}</Text>
                     </View>
                     <View style={styles.skippedActions}>
-                      <TouchableOpacity onPress={() => speakText(word.word)} style={styles.skippedIconBtn}>
+                      <TouchableOpacity onPress={() => speakText(getSpeakableEnglish(word))} style={styles.skippedIconBtn}>
                         <MaterialIcons name="volume-up" size={20} color="#3478F6" />
                       </TouchableOpacity>
                       <TouchableOpacity

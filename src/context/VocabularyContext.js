@@ -3,9 +3,11 @@ import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getNextReviewAt } from '../utils/spacedRepetition';
 import { saveAllVocabularyNotes } from '../utils/saveNote';
+import { migrateSetWordsPOS, normalizeVocabularyWord, splitVietnameseMeanings } from '../utils/vocabularyUtils';
 import { listenAuthState } from '../services/authService';
 import {
   deleteVocabularySetFromCloud,
+  deleteWordFromCloud,
   listenSettingsFromCloud,
   listenVocabularySetsFromCloud,
   loadSettingsFromCloud,
@@ -15,6 +17,8 @@ import {
   saveSettingsToCloud,
   saveUserProfileToCloud,
   saveVocabularySetToCloud,
+  saveWordToCloud,
+  updateVocabularySetInCloud,
   updateVocabularySetStatsInCloud,
   updateWordProgressInCloud
 } from '../services/cloudStorageService';
@@ -81,8 +85,16 @@ export function VocabularyProvider({ children }) {
 
   function applySets(sets) {
     const safeSets = Array.isArray(sets) ? sets : [];
-    vocabularySetsRef.current = safeSets;
-    setVocabularySets(safeSets);
+    const migrated = safeSets.map((set) => {
+      const migratedSet = migrateSetWordsPOS(set);
+      return {
+        ...migratedSet,
+        words: migratedSet.words.map(({ _requiresCloudNormalization, ...word }) => word)
+      };
+    });
+    vocabularySetsRef.current = migrated;
+    setVocabularySets(migrated);
+    return migrated;
   }
 
   function applySettings(nextSettings) {
@@ -92,13 +104,24 @@ export function VocabularyProvider({ children }) {
   }
 
   function ensureStableWordIds(set) {
-    return {
+    return migrateSetWordsPOS({
       ...set,
       words: (set.words || []).map((word, index) => ({
         ...word,
         id: word.id || `custom-word-${set.id}-${index}`
       }))
-    };
+    });
+  }
+
+  function syncNormalizedCloudWords(sourceSets, user) {
+    if (!user) return;
+    sourceSets.forEach((set) => {
+      (set.words || []).forEach((word) => {
+        if (!word._requiresCloudNormalization) return;
+        const { _requiresCloudNormalization, ...normalizedWord } = normalizeVocabularyWord(word);
+        queueCloudWrite((userId) => saveWordToCloud(userId, set.id, normalizedWord));
+      });
+    });
   }
 
   async function readLocalSets() {
@@ -146,8 +169,9 @@ export function VocabularyProvider({ children }) {
       migrationPendingRef.current = false;
       setHasLocalDataToMigrate(false);
       const cloudSets = await loadVocabularySetsFromCloud(user.uid);
-      applySets(cloudSets);
-      await cacheSets(cloudSets, user);
+      const normalizedSets = applySets(cloudSets);
+      syncNormalizedCloudWords(cloudSets, user);
+      await cacheSets(normalizedSets, user);
       setSyncStatus(isBrowserOnline() ? 'synced' : 'offline');
     } catch (error) {
       console.warn('Migrate cloud data error', error);
@@ -171,8 +195,9 @@ export function VocabularyProvider({ children }) {
       user.uid,
       async (sets, metadata) => {
         if (migrationPendingRef.current && sets.length === 0) return;
-        applySets(sets);
-        await cacheSets(sets, user);
+        const normalizedSets = applySets(sets);
+        syncNormalizedCloudWords(sets, user);
+        await cacheSets(normalizedSets, user);
         if (!isBrowserOnline()) {
           setSyncStatus('offline');
         } else {
@@ -239,8 +264,9 @@ export function VocabularyProvider({ children }) {
         if (sequence !== authSequenceRef.current) return;
 
         if (cloudSets.length) {
-          applySets(cloudSets);
-          await cacheSets(cloudSets, user);
+          const normalizedSets = applySets(cloudSets);
+          syncNormalizedCloudWords(cloudSets, user);
+          await cacheSets(normalizedSets, user);
         } else if (localSets.length) {
           applySets([]);
           migrationPendingRef.current = true;
@@ -502,6 +528,140 @@ export function VocabularyProvider({ children }) {
     }
   }
 
+  // ── CRUD: Set title ──────────────────────────────────────────
+
+  function updateSetTitle(setId, newTitle) {
+    const updated = vocabularySetsRef.current.map((set) =>
+      set.id === setId ? { ...set, title: newTitle, name: newTitle } : set
+    );
+    persistSets(updated).catch((e) => console.warn('updateSetTitle cache error', e));
+    if (userRef.current) {
+      queueCloudWrite((userId) => updateVocabularySetInCloud(userId, setId, { name: newTitle, title: newTitle }));
+    }
+  }
+
+  // ── CRUD: Add word ──────────────────────────────────────────
+
+  function addWordToSet(setId, wordData) {
+    return addWordsToSet(setId, [wordData])[0];
+  }
+
+  function makeNewWord(setId, wordData, index = 0) {
+    const now = Date.now();
+    return normalizeVocabularyWord({
+      id: wordData.id || `custom-word-${setId}-${now}`,
+      word: wordData.word || wordData.english || '',
+      english: wordData.english || wordData.word || '',
+      englishRaw: wordData.englishRaw,
+      vietnameseMeaning: wordData.vietnameseMeaning || wordData.vietnamese || '',
+      vietnamese: wordData.vietnamese || wordData.vietnameseMeaning || '',
+      englishMeaning: wordData.vietnameseMeaning || wordData.vietnamese || '',
+      meanings: wordData.meanings || splitVietnameseMeanings(wordData.vietnamese || wordData.vietnameseMeaning || ''),
+      type: wordData.type || wordData.partOfSpeech || '',
+      partOfSpeech: wordData.partOfSpeech || wordData.type || '',
+      cefr: wordData.cefr || '',
+      ukPhonetic: wordData.ukPhonetic || wordData.phonetic || '',
+      usPhonetic: wordData.usPhonetic || wordData.phonetic || '',
+      phonetic: wordData.phonetic || '',
+      isLearned: false,
+      isSkipped: false,
+      isStarred: false,
+      isSaved: false,
+      memoryLevel: 0,
+      totalAttempts: 0,
+      correctAttempts: 0,
+      wrongAttempts: 0,
+      nextReviewAt: null,
+      lastLearnedAt: null,
+      lastReviewedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+
+  function addWordsToSet(setId, wordsData) {
+    const now = Date.now();
+    const newWords = wordsData.map((wordData, index) =>
+      makeNewWord(setId, {
+        ...wordData,
+        id: wordData.id || `custom-word-${setId}-${now}-${index}`
+      }, index)
+    );
+    let updatedSet = null;
+    const updated = vocabularySetsRef.current.map((set) => {
+      if (set.id !== setId) return set;
+      updatedSet = { ...set, words: [...set.words, ...newWords], totalWords: set.words.length + newWords.length };
+      return updatedSet;
+    });
+    persistSets(updated).catch((e) => console.warn('addWordsToSet cache error', e));
+    if (userRef.current && updatedSet) {
+      queueCloudWrite((userId) =>
+        Promise.all([
+          ...newWords.map((word) => saveWordToCloud(userId, setId, word)),
+          updateVocabularySetStatsInCloud(userId, updatedSet)
+        ])
+      );
+    }
+    return newWords;
+  }
+
+  // ── CRUD: Edit word ──────────────────────────────────────────
+
+  function editWordInSet(setId, wordId, patch) {
+    const now = Date.now();
+    const wordPatch = { ...patch, updatedAt: now };
+    // Sync display fields
+    if ('word' in patch || 'english' in patch) {
+      wordPatch.word = patch.word || patch.english;
+      wordPatch.english = patch.english || patch.word;
+    }
+    if ('vietnameseMeaning' in patch || 'vietnamese' in patch) {
+      wordPatch.vietnameseMeaning = patch.vietnameseMeaning || patch.vietnamese;
+      wordPatch.vietnamese = patch.vietnamese || patch.vietnameseMeaning;
+      wordPatch.englishMeaning = patch.vietnameseMeaning || patch.vietnamese;
+    }
+    if ('type' in patch || 'partOfSpeech' in patch) {
+      wordPatch.type = patch.type || patch.partOfSpeech;
+      wordPatch.partOfSpeech = patch.partOfSpeech || patch.type;
+    }
+    if ('phonetic' in patch || 'ukPhonetic' in patch) {
+      wordPatch.ukPhonetic = patch.ukPhonetic || patch.phonetic || '';
+      wordPatch.usPhonetic = patch.usPhonetic || patch.phonetic || '';
+      wordPatch.phonetic = patch.phonetic || patch.ukPhonetic || '';
+    }
+    updateWord(setId, wordId, wordPatch);
+  }
+
+  // ── CRUD: Delete word ─────────────────────────────────────────
+
+  function deleteWordFromSet(setId, wordId) {
+    let updatedSet = null;
+    const updated = vocabularySetsRef.current.map((set) => {
+      if (set.id !== setId) return set;
+      updatedSet = { ...set, words: set.words.filter((w) => w.id !== wordId), totalWords: Math.max(0, set.words.length - 1) };
+      return updatedSet;
+    });
+    persistSets(updated).catch((e) => console.warn('deleteWordFromSet cache error', e));
+    if (userRef.current && updatedSet) {
+      queueCloudWrite((userId) =>
+        Promise.all([
+          deleteWordFromCloud(userId, setId, wordId),
+          updateVocabularySetStatsInCloud(userId, updatedSet)
+        ])
+      );
+    }
+  }
+
+  // ── Toggle star ──────────────────────────────────────────────
+
+  function toggleStarWord(setId, wordId) {
+    const set = getSetById(setId);
+    if (!set) return;
+    const word = set.words.find((w) => w.id === wordId);
+    if (!word) return;
+    updateWord(setId, wordId, { isStarred: !word.isStarred });
+  }
+
   const value = useMemo(
     () => ({
       vocabularySets,
@@ -527,7 +687,13 @@ export function VocabularyProvider({ children }) {
       createSet,
       deleteSet,
       clearAllSets,
-      updateWord
+      updateWord,
+      updateSetTitle,
+      addWordToSet,
+      addWordsToSet,
+      editWordInSet,
+      deleteWordFromSet,
+      toggleStarWord
     }),
     [vocabularySets, settings, loading, authLoading, currentUser, syncStatus, isOnline, hasLocalDataToMigrate]
   );

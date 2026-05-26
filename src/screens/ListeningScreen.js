@@ -3,8 +3,9 @@ import { View, Text, TextInput, ScrollView, TouchableOpacity, StyleSheet } from 
 import { MaterialIcons } from '@expo/vector-icons';
 import { useVocabulary } from '../context/VocabularyContext';
 import PrimaryButton from '../components/PrimaryButton';
-import { speakText } from '../utils/speech';
-import { isAnswerCorrect } from '../utils/answerChecker';
+import { speakWord } from '../utils/speech';
+import { getCleanEnglish } from '../utils/vocabularyUtils';
+import { isEnglishAnswerCorrect } from '../utils/answerChecker';
 
 export default function ListeningScreen() {
   const { vocabularySets, recordQuizAttempt, recordReview } = useVocabulary();
@@ -19,22 +20,24 @@ export default function ListeningScreen() {
   }, [vocabularySets]);
 
   function handleListen() {
-    if (currentWord) speakText(currentWord.word);
+    if (currentWord) speakWord(currentWord, 'US');
   }
 
   function handleSubmit() {
     if (!currentWord) return;
-    const correct = isAnswerCorrect(answer, currentWord.word);
-    setFeedback(correct ? 'Chính xác! Bạn đã nghe và viết đúng.' : `Sai rồi. Đáp án đúng: ${currentWord.word}`);
+    const correctAnswer = getCleanEnglish(currentWord);
+    const correct = isEnglishAnswerCorrect(answer, correctAnswer);
+    setFeedback(correct ? 'Chính xác! Bạn đã nghe và viết đúng.' : `Sai rồi. Đáp án đúng: ${correctAnswer}`);
     recordReview({
       wordId: currentWord.id,
       setId: currentWord.setId,
       taskType: 'listening_input',
       isCorrect: correct,
       answer,
-      correctAnswer: currentWord.word
+      correctAnswer
     });
     recordQuizAttempt(currentWord.setId, currentWord.id, correct, true);
+    speakWord(currentWord, 'US');
   }
 
   return (
@@ -49,6 +52,16 @@ export default function ListeningScreen() {
           <TouchableOpacity style={styles.playButton} onPress={handleListen}>
             <MaterialIcons name="volume-up" size={32} color="#FFFFFF" />
           </TouchableOpacity>
+          <View style={styles.accentRow}>
+            <TouchableOpacity style={styles.accentButton} onPress={() => speakWord(currentWord, 'UK')}>
+              <MaterialIcons name="volume-up" size={18} color="#3478F6" />
+              <Text style={styles.slowText}>UK</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.accentButton} onPress={() => speakWord(currentWord, 'US')}>
+              <MaterialIcons name="volume-up" size={18} color="#3478F6" />
+              <Text style={styles.slowText}>US</Text>
+            </TouchableOpacity>
+          </View>
           <TouchableOpacity style={styles.slowButton}>
             <MaterialIcons name="directions-run" size={18} color="#3478F6" />
             <Text style={styles.slowText}>Chậm</Text>
@@ -59,7 +72,7 @@ export default function ListeningScreen() {
             value={answer}
             onChangeText={setAnswer}
           />
-          <TouchableOpacity style={styles.hintButton} onPress={() => setAnswer(currentWord.word)}>
+          <TouchableOpacity style={styles.hintButton} onPress={() => setAnswer(getCleanEnglish(currentWord))}>
             <Text style={styles.hintText}>Gợi ý</Text>
           </TouchableOpacity>
           <PrimaryButton title="Nộp đáp án" onPress={handleSubmit} />
@@ -86,6 +99,8 @@ const styles = StyleSheet.create({
   playButton: { width: 88, height: 88, borderRadius: 44, backgroundColor: '#FFCB05', alignItems: 'center', justifyContent: 'center', marginBottom: 18 },
   slowButton: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', backgroundColor: '#EEF4FF', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, marginBottom: 18 },
   slowText: { color: '#3478F6', marginLeft: 8, fontWeight: '700' },
+  accentRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
+  accentButton: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#EEF4FF', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
   input: { backgroundColor: '#F2F7FF', borderRadius: 18, padding: 14, marginBottom: 12, fontSize: 15 },
   hintButton: { alignSelf: 'flex-start', marginBottom: 18 },
   hintText: { color: '#3478F6', fontWeight: '700' },
